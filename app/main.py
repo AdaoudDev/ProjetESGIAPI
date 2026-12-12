@@ -44,7 +44,7 @@ def get_container(id: str):
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les informations du conteneur. {str(e)}")
 
 
-@app.post("/containers/")
+@app.post("/containers", status_code=201)
 def create_container(container: ConteneurACreer):
     try:
         response = utils.create_container(url, session, container)
