@@ -82,6 +82,10 @@ def get_container_by_id(url, session, container_id):
         else:
             raise DockerRequestError(f"Erreur lors de la récupération du conteneur {container_id} : {e}")
 
+def get_formatted_container_by_id(url, session, container_id):
+    container = get_container_by_id(url, session, container_id)
+    return format_container_details(container)
+
 def verify_container_label_by_id(url, session, container_id):
     try:
         response = session.get(f"{url}/containers/{container_id}/json", timeout=10)
@@ -101,23 +105,6 @@ def verify_container_label_by_id(url, session, container_id):
         else:
             raise DockerRequestError(f"Erreur lors de la récupération du conteneur {container_id} : {e}")
 
-def get_container_state(url, session, container_id):
-    try:
-        response = session.get(f"{url}/containers/{container_id}/json", timeout=10)
-        response.raise_for_status()
-        response = response.json()
-        state = response.get("State", {}).get("Status", "Unknown")
-        return state
-    
-    except requests.ConnectionError:
-        raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
-    
-    except requests.exceptions.RequestException as e:
-        if e.response is not None and e.response.status_code == 404:
-            raise DockerNotFoundError(f"Conteneur {container_id} non trouvé.")
-        else:
-            raise DockerRequestError(f"Erreur lors de la récupération de l'état du conteneur {container_id} : {e}")
-
 def create_container(url, session, container_data: ConteneurACreer):
     try:
         container_data_dict = {
@@ -135,7 +122,7 @@ def create_container(url, session, container_data: ConteneurACreer):
         # Start the container
         start_response = session.post(f"{url}/containers/{id}/start", timeout=10)
         start_response.raise_for_status()
-        return {"id": id, "name": container_data.name, "image": container_data.image, "state": "running"}
+        return get_formatted_container_by_id(url, session, id)
     
     except requests.ConnectionError:
         raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
@@ -153,7 +140,7 @@ def stop_container(url, session, container_id):
         response.raise_for_status()
         if response.status_code == 304:
             raise DockerNoChangeError(f"Le conteneur {container_id} est déjà arrêté.")
-        return {"id": container_id, "state": get_container_state(url, session, container_id)}
+        return get_formatted_container_by_id(url, session, container_id)
     
     except requests.ConnectionError:
         raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
@@ -169,7 +156,9 @@ def start_container(url, session, container_id):
     try:
         response = session.post(f"{url}/containers/{container_id}/start", timeout=10)
         response.raise_for_status()
-        return {"id": container_id, "state": "running"}
+        if response.status_code == 304:
+            raise DockerNoChangeError(f"Le conteneur {container_id} est déjà démarré.")
+        return get_formatted_container_by_id(url, session, container_id)
     
     except requests.ConnectionError:
         raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
@@ -185,7 +174,10 @@ def remove_container(url, session, container_id):
     try:
         response = session.delete(f"{url}/containers/{container_id}?force=true", timeout=10)
         response.raise_for_status()
-        return {"id": container_id, "state": "removed"}
+        if response.status_code == 204:
+            return True
+        else:
+            raise DockerRequestError(f"Erreur lors de la suppression du conteneur {container_id} : {response.status_code}")
     
     except requests.ConnectionError:
         raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")

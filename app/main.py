@@ -70,3 +70,29 @@ def stop_container(id: str):
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de l'arrêt du conteneur. {str(e)}")
+
+@app.post("/containers/{id}/start")
+def start_container(id: str):
+    try:
+        response = utils.start_container(url, session, id)
+        return response
+    except utils.DockerNoChangeError:
+        raise HTTPException(status_code=409, detail=f"Le conteneur {id} est déjà démarré.")
+    except utils.DockerNotFoundError:
+        raise HTTPException(status_code=404, detail="Conteneur non trouvé")
+    except utils.DockerConnectionError:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
+    except utils.DockerRequestError as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lors du démarrage du conteneur. {str(e)}")
+
+@app.delete("/containers/{id}", status_code=204)
+def remove_container(id: str):
+    try:
+        response = utils.remove_container(url, session, id)
+        return response
+    except utils.DockerNotFoundError:
+        raise HTTPException(status_code=404, detail="Conteneur non trouvé")
+    except utils.DockerConnectionError:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
+    except utils.DockerRequestError as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la suppression du conteneur. {str(e)}")
