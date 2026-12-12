@@ -54,7 +54,7 @@ def get_container(identifiant: str, authorization: str | None = Header(default=N
         return utils.format_container_details(response)
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError:
+    except utils.DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les informations du conteneur. {str(e)}")
@@ -72,7 +72,7 @@ def create_container(container: ConteneurACreer, authorization: str | None = Hea
         
     except utils.DockerAlreadyExistsError:
         raise HTTPException(status_code=409, detail="Conteneur déjà existant")
-    except utils.DockerConnectionError:
+    except utils.DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de la création du conteneur. {str(e)}")
@@ -91,7 +91,7 @@ def stop_container(identifiant: str, authorization: str | None = Header(default=
         raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà arrêté.")
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError:
+    except utils.DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de l'arrêt du conteneur. {str(e)}")
@@ -109,7 +109,7 @@ def start_container(identifiant: str, authorization: str | None = Header(default
         raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà démarré.")
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError:
+    except utils.DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors du démarrage du conteneur. {str(e)}")
@@ -125,7 +125,7 @@ def remove_container(identifiant: str, authorization: str | None = Header(defaul
         return response
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError:
+    except utils.DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de la suppression du conteneur. {str(e)}")
