@@ -1,0 +1,75 @@
+import sys
+import requests
+import dotenv
+import os
+
+class DockerConnectionError(Exception):
+    pass
+
+
+class DockerRequestError(Exception):
+    pass
+
+class DockerNotFoundError(Exception):
+    pass
+
+dotenv.load_dotenv()
+
+label = os.environ.get("CONTAINER_LABEL", "adminapi.managed")
+
+def format_containers(containers):
+    formatted_containers = []
+    for container in containers:
+        container_id = container.get("Id", "Unknown")
+        nom = container.get("Names", ["/Unknown"])[0][1:]
+        image = container.get("Image", "Unknown")
+        state = container.get("State", "Unknown")
+        formatted_containers.append({
+            "id": container_id,
+            "name": nom,
+            "image": image,
+            "state": state
+        })
+    return formatted_containers
+
+def get_containers(url, session):
+    # only adminapi.managed=true
+    try:
+        response = session.get(f"{url}/containers/json?all=true", timeout=10)
+        response.raise_for_status()
+    except requests.ConnectionError:
+        raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
+    except requests.exceptions.RequestException as e:
+        raise DockerRequestError(f"Erreur lors de la récupération des conteneurs : {e}")
+    response = [container for container in response.json() if container.get("Labels", {}).get(label) == "true"]
+    return response
+
+def format_container_details(container):
+    container_id = container.get("Id", "Unknown")
+    nom = container.get("Name", "/Unknown")[1:]
+    image = container.get("Config", {}).get("Image", "Unknown")
+    state = container.get("State", {}).get("Status", "Unknown")
+    return {
+        "id": container_id,
+        "name": nom,
+        "image": image,
+        "state": state
+    }
+
+def get_container_by_id(url, session, container_id):
+    try:
+        response = session.get(f"{url}/containers/{container_id}/json", timeout=10)
+        response.raise_for_status()
+        response = [container for container in response.json() if container.get("Labels", {}).get(label) == "true"]
+        if not response:
+            raise DockerNotFoundError(f"Conteneur {container_id} non trouvé.")
+        return response
+    except requests.ConnectionError:
+        raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
+    except requests.exceptions.RequestException as e:
+        if e.response is not None and e.response.status_code == 404:
+            raise DockerNotFoundError(f"Conteneur {container_id} non trouvé.")
+        else:
+            raise DockerRequestError(f"Erreur lors de la récupération du conteneur {container_id} : {e}")
+    
+    
