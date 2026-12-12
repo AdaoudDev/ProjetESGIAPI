@@ -2,12 +2,16 @@ import sys
 import requests
 import dotenv
 import os
+from app.models import ConteneurACreer
 
 class DockerConnectionError(Exception):
     pass
 
 
 class DockerRequestError(Exception):
+    pass
+
+class DockerAlreadyExistsError(Exception):
     pass
 
 class DockerNotFoundError(Exception):
@@ -75,4 +79,32 @@ def get_container_by_id(url, session, container_id):
         else:
             raise DockerRequestError(f"Erreur lors de la récupération du conteneur {container_id} : {e}")
     
+
+def create_container(url, session, container_data: ConteneurACreer):
+    try:
+        container_data_dict = {
+            "name": container_data.name,
+            "Image": container_data.image,
+            "Labels": {
+                label: "true"
+            }
+        }
+        response = session.post(f"{url}/containers/create", json=container_data_dict, timeout=10)
+        response.raise_for_status()
+        id = response.json().get("Id")
+        if id is None:
+            raise DockerRequestError("Erreur lors de la création du conteneur : ID manquant dans la réponse.")
+        # Start the container
+        start_response = session.post(f"{url}/containers/{id}/start", timeout=10)
+        start_response.raise_for_status()
+        return {"id": id, "name": container_data.name, "image": container_data.image, "state": "running"}
     
+    except requests.ConnectionError:
+        raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
+    
+    except requests.exceptions.RequestException as e:
+        if e.response is not None and e.response.status_code == 409:
+            raise DockerAlreadyExistsError(f"Conteneur déjà existant.")
+        else:
+            raise DockerRequestError(f"Erreur lors de la création du conteneur : {e}")
+

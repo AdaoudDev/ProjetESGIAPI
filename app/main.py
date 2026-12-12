@@ -1,4 +1,7 @@
 from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from typing import Literal
+from app.models import ConteneurACreer
 from app import utils
 import requests
 import dotenv
@@ -12,6 +15,7 @@ session = utils.requests.Session()
 url = os.environ.get("DOCKER_API_URL")
 if url is None:
     raise ValueError("L'URL de l'API Docker n'est pas définie dans les variables d'environnement.")
+
 
 @app.get("/health")
 def get_health():
@@ -38,3 +42,18 @@ def get_container(id: str):
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les informations du conteneur. {str(e)}")
+
+
+@app.post("/containers/")
+def create_container(container: ConteneurACreer):
+    try:
+        response = utils.create_container(url, session, container)
+        return response
+        
+    except utils.DockerAlreadyExistsError:
+        raise HTTPException(status_code=409, detail="Conteneur déjà existant")
+    except utils.DockerConnectionError:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
+    except utils.DockerRequestError as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la création du conteneur. {str(e)}")
+
