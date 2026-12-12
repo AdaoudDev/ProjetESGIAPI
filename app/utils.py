@@ -60,12 +60,15 @@ def get_container_by_id(url, session, container_id):
     try:
         response = session.get(f"{url}/containers/{container_id}/json", timeout=10)
         response.raise_for_status()
-        response = [container for container in response.json() if container.get("Labels", {}).get(label) == "true"]
-        if not response:
-            raise DockerNotFoundError(f"Conteneur {container_id} non trouvé.")
+        response = response.json()
+
+        if response.get("Config", {}).get("Labels", {}).get(label) != "true":
+            raise DockerNotFoundError(f"Conteneur {container_id} non trouvé ou non géré par l'API.")
         return response
+    
     except requests.ConnectionError:
         raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
+    
     except requests.exceptions.RequestException as e:
         if e.response is not None and e.response.status_code == 404:
             raise DockerNotFoundError(f"Conteneur {container_id} non trouvé.")
