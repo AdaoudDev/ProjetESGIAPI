@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
 from typing import Literal
 from app.models import ConteneurACreer
@@ -6,6 +6,8 @@ from app import utils
 import requests
 import dotenv
 import os
+from app.securite import TokenVerifier
+
 
 dotenv.load_dotenv()
 
@@ -16,13 +18,25 @@ url = os.environ.get("DOCKER_API_URL")
 if url is None:
     raise ValueError("L'URL de l'API Docker n'est pas définie dans les variables d'environnement.")
 
+admin_token = os.environ.get("API_TOKEN_ADMIN")
+if admin_token is None:
+    raise ValueError("Le token d'administration n'est pas défini dans les variables d'environnement.")
+
+read_token = os.environ.get("API_TOKEN_READER")
+if read_token is None:
+    raise ValueError("Le token de lecture n'est pas défini dans les variables d'environnement.")
+
+token_verifier = TokenVerifier(read_token=read_token, admin_token=admin_token)
 
 @app.get("/health")
 def get_health():
     return {"status": "ok"}
 
 @app.get("/containers")
-def get_containers():
+def get_containers(authorization: str | None = Header(default=None, alias="Authorization")):
+    if not token_verifier.verify_token_valid(authorization):
+        raise HTTPException(status_code=401, detail="Token invalide")
+
     try:
         response = utils.get_containers(url, session)
         return utils.format_containers(response)
@@ -31,10 +45,12 @@ def get_containers():
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les conteneurs. {str(e)}")
     
-@app.get("/containers/{id}")
-def get_container(id: str):
+@app.get("/containers/{identifiant}")
+def get_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization")):
+    if not token_verifier.verify_token_valid(authorization):
+        raise HTTPException(status_code=401, detail="Token invalide")
     try:
-        response = utils.get_container_by_id(url, session, id)
+        response = utils.get_container_by_id(url, session, identifiant)
         return utils.format_container_details(response)
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
@@ -45,7 +61,11 @@ def get_container(id: str):
 
 
 @app.post("/containers", status_code=201)
-def create_container(container: ConteneurACreer):
+def create_container(container: ConteneurACreer, authorization: str | None = Header(default=None, alias="Authorization")):
+    if not token_verifier.verify_token_valid(authorization):
+        raise HTTPException(status_code=401, detail="Token invalide")
+    if not token_verifier.verify_token_admin(authorization):
+        raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour créer un conteneur.")
     try:
         response = utils.create_container(url, session, container)
         return response
@@ -57,13 +77,18 @@ def create_container(container: ConteneurACreer):
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de la création du conteneur. {str(e)}")
 
-@app.post("/containers/{id}/stop")
-def stop_container(id: str):
+
+@app.post("/containers/{identifiant}/stop")
+def stop_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
+    if not token_verifier.verify_token_valid(authorization):
+        raise HTTPException(status_code=401, detail="Token invalide")
+    if not token_verifier.verify_token_admin(authorization):
+        raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour arrêter un conteneur.")
     try:
-        response = utils.stop_container(url, session, id)
+        response = utils.stop_container(url, session, identifiant)
         return response
     except utils.DockerNoChangeError:
-        raise HTTPException(status_code=409, detail=f"Le conteneur {id} est déjà arrêté.")
+        raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà arrêté.")
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
     except utils.DockerConnectionError:
@@ -71,13 +96,17 @@ def stop_container(id: str):
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de l'arrêt du conteneur. {str(e)}")
 
-@app.post("/containers/{id}/start")
-def start_container(id: str):
+@app.post("/containers/{identifiant}/start")
+def start_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
+    if not token_verifier.verify_token_valid(authorization):
+        raise HTTPException(status_code=401, detail="Token invalide")
+    if not token_verifier.verify_token_admin(authorization):
+        raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour démarrer un conteneur.")
     try:
-        response = utils.start_container(url, session, id)
+        response = utils.start_container(url, session, identifiant)
         return response
     except utils.DockerNoChangeError:
-        raise HTTPException(status_code=409, detail=f"Le conteneur {id} est déjà démarré.")
+        raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà démarré.")
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
     except utils.DockerConnectionError:
@@ -85,10 +114,14 @@ def start_container(id: str):
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors du démarrage du conteneur. {str(e)}")
 
-@app.delete("/containers/{id}", status_code=204)
-def remove_container(id: str):
+@app.delete("/containers/{identifiant}", status_code=204)
+def remove_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
+    if not token_verifier.verify_token_valid(authorization):
+        raise HTTPException(status_code=401, detail="Token invalide")
+    if not token_verifier.verify_token_admin(authorization):
+        raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour supprimer un conteneur.")
     try:
-        response = utils.remove_container(url, session, id)
+        response = utils.remove_container(url, session, identifiant)
         return response
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
