@@ -17,6 +17,9 @@ class DockerAlreadyExistsError(Exception):
 class DockerNotFoundError(Exception):
     pass
 
+class DockerNoChangeError(Exception):
+    pass
+
 dotenv.load_dotenv()
 
 label = os.environ.get("CONTAINER_LABEL", "adminapi.managed")
@@ -98,6 +101,23 @@ def verify_container_label_by_id(url, session, container_id):
         else:
             raise DockerRequestError(f"Erreur lors de la récupération du conteneur {container_id} : {e}")
 
+def get_container_state(url, session, container_id):
+    try:
+        response = session.get(f"{url}/containers/{container_id}/json", timeout=10)
+        response.raise_for_status()
+        response = response.json()
+        state = response.get("State", {}).get("Status", "Unknown")
+        return state
+    
+    except requests.ConnectionError:
+        raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
+    
+    except requests.exceptions.RequestException as e:
+        if e.response is not None and e.response.status_code == 404:
+            raise DockerNotFoundError(f"Conteneur {container_id} non trouvé.")
+        else:
+            raise DockerRequestError(f"Erreur lors de la récupération de l'état du conteneur {container_id} : {e}")
+
 def create_container(url, session, container_data: ConteneurACreer):
     try:
         container_data_dict = {
@@ -131,7 +151,9 @@ def stop_container(url, session, container_id):
     try:
         response = session.post(f"{url}/containers/{container_id}/stop", timeout=10)
         response.raise_for_status()
-        return {"id": container_id, "state": "stopped"}
+        if response.status_code == 304:
+            raise DockerNoChangeError(f"Le conteneur {container_id} est déjà arrêté.")
+        return {"id": container_id, "state": get_container_state(url, session, container_id)}
     
     except requests.ConnectionError:
         raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
