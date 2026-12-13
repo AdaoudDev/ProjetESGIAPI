@@ -71,35 +71,30 @@ class NetBoxClient:
             return None
         return vms[0].get("id")
 
-    def stop_vm(self, vm_name):
-        vm_id = self.get_vm_id_by_name(vm_name)
-        if vm_id is None:
-            self.create_vm(vm_name)
-            vm_id = self.get_vm_id_by_name(vm_name)
-        if vm_id is None:
-            raise NetBoxNotFoundError(f"VM '{vm_name}' non trouvée dans NetBox.")
-        payload = {
-            "status": "offline",
-        }
-        response = self.session.patch(f"{self.netbox_url}/api/virtualization/virtual-machines/{vm_id}/", json=payload, timeout=10)
-        response.raise_for_status()
-        if response.status_code == 304:
-            raise NetBoxNoChangeError(f"La VM '{vm_name}' est déjà arrêtée.")
-        return response.json()
-    def start_vm(self, vm_name):
+    
+    def set_vm_status(self, vm_name, status):
         vm_id = self.get_vm_id_by_name(vm_name)
         if vm_id is None:
             self.create_vm(vm_name)
             vm_id = self.get_vm_id_by_name(vm_name)
             if vm_id is None:
                 raise NetBoxNotFoundError(f"VM '{vm_name}' non trouvée dans NetBox.")
-        
         payload = {
-            "status": "active",
+            "status": status,
         }
         response = self.session.patch(f"{self.netbox_url}/api/virtualization/virtual-machines/{vm_id}/", json=payload, timeout=10)
         response.raise_for_status()
         return response.json()
+    def start_vm(self, vm_name):
+        status = "active"
+        response = self.set_vm_status(vm_name, status)
+        return response
+
+    def stop_vm(self, vm_name):
+        status = "offline"
+        response = self.set_vm_status(vm_name, status)
+        return response
+    
     def delete_vm(self, vm_name):
         vm_id = self.get_vm_id_by_name(vm_name)
         if vm_id is None:
