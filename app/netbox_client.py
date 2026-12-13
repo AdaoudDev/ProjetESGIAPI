@@ -74,6 +74,9 @@ class NetBoxClient:
     def stop_vm(self, vm_name):
         vm_id = self.get_vm_id_by_name(vm_name)
         if vm_id is None:
+            self.create_vm(vm_name)
+            vm_id = self.get_vm_id_by_name(vm_name)
+        if vm_id is None:
             raise NetBoxNotFoundError(f"VM '{vm_name}' non trouvée dans NetBox.")
         payload = {
             "status": "offline",
@@ -86,7 +89,11 @@ class NetBoxClient:
     def start_vm(self, vm_name):
         vm_id = self.get_vm_id_by_name(vm_name)
         if vm_id is None:
-            raise NetBoxNotFoundError(f"VM '{vm_name}' non trouvée dans NetBox.")
+            self.create_vm(vm_name)
+            vm_id = self.get_vm_id_by_name(vm_name)
+            if vm_id is None:
+                raise NetBoxNotFoundError(f"VM '{vm_name}' non trouvée dans NetBox.")
+        
         payload = {
             "status": "active",
         }
