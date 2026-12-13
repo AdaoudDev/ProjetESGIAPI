@@ -7,12 +7,14 @@ import requests
 import dotenv
 import os
 from app.securite import TokenVerifier
+from app.netbox_client import NetBoxClient, NetBoxNotFoundError, NetBoxConnectionError
 
 
 dotenv.load_dotenv()
 
 app = FastAPI()
-session = utils.requests.Session()
+session = requests.Session()
+netbox_client = NetBoxClient()
 
 url = os.environ.get("DOCKER_API_URL")
 if url is None:
@@ -68,6 +70,7 @@ def create_container(container: ConteneurACreer, authorization: str | None = Hea
         raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour créer un conteneur.")
     try:
         response = utils.create_container(url, session, container)
+        netbox_client.create_vm(container.name)
         return response
         
     except utils.DockerAlreadyExistsError:
@@ -76,7 +79,8 @@ def create_container(container: ConteneurACreer, authorization: str | None = Hea
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de la création du conteneur. {str(e)}")
-
+    except NetBoxConnectionError as e:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
 
 @app.post("/containers/{identifiant}/stop")
 def stop_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
@@ -86,6 +90,7 @@ def stop_container(identifiant: str, authorization: str | None = Header(default=
         raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour arrêter un conteneur.")
     try:
         response = utils.stop_container(url, session, identifiant)
+        netbox_client.stop_vm(response['name'])
         return response
     except utils.DockerNoChangeError:
         raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà arrêté.")
@@ -95,6 +100,10 @@ def stop_container(identifiant: str, authorization: str | None = Header(default=
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de l'arrêt du conteneur. {str(e)}")
+    except NetBoxConnectionError as e:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
+    except NetBoxNotFoundError as e:
+        raise HTTPException(status_code=404, detail=f"VM associée au conteneur {identifiant} non trouvée dans NetBox. {str(e)}")
 
 @app.post("/containers/{identifiant}/start")
 def start_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
@@ -104,6 +113,7 @@ def start_container(identifiant: str, authorization: str | None = Header(default
         raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour démarrer un conteneur.")
     try:
         response = utils.start_container(url, session, identifiant)
+        netbox_client.start_vm(response['name'])
         return response
     except utils.DockerNoChangeError:
         raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà démarré.")
@@ -113,6 +123,10 @@ def start_container(identifiant: str, authorization: str | None = Header(default
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors du démarrage du conteneur. {str(e)}")
+    except NetBoxConnectionError as e:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
+    except NetBoxNotFoundError as e:
+        raise HTTPException(status_code=404, detail=f"VM associée au conteneur {identifiant} non trouvée dans NetBox. {str(e)}")
 
 @app.delete("/containers/{identifiant}", status_code=204)
 def remove_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
@@ -121,7 +135,9 @@ def remove_container(identifiant: str, authorization: str | None = Header(defaul
     if not token_verifier.verify_token_admin(authorization):
         raise HTTPException(status_code=403, detail="Accès refusé : le token fourni n'a pas les droits nécessaires pour supprimer un conteneur.")
     try:
+        name = utils.get_container_by_id(url, session, identifiant)['Name'][1:]
         response = utils.remove_container(url, session, identifiant)
+        netbox_client.delete_vm(name)
         return response
     except utils.DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
@@ -129,3 +145,7 @@ def remove_container(identifiant: str, authorization: str | None = Header(defaul
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
     except utils.DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de la suppression du conteneur. {str(e)}")
+    except NetBoxConnectionError as e:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
+    except NetBoxNotFoundError as e:
+        raise HTTPException(status_code=404, detail=f"VM associée au conteneur {identifiant} non trouvée dans NetBox. {str(e)}")
