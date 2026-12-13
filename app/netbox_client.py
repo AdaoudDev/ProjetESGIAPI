@@ -51,8 +51,11 @@ class NetBoxClient:
             "cluster": cluster_id,
             "status": "active",
         }
-        response = self.session.post(f"{self.netbox_url}/api/virtualization/virtual-machines/", json=payload, timeout=10)
-        response.raise_for_status()
+        try:
+            response = self.session.post(f"{self.netbox_url}/api/virtualization/virtual-machines/", json=payload, timeout=10)
+            response.raise_for_status()
+        except requests.RequestException as e:
+            raise NetBoxConnectionError(f"Erreur lors de la création de la VM dans NetBox : {e}")
         return response.json()
 
     def get_vm_id_by_name(self, name):
