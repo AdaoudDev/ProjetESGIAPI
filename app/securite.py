@@ -1,7 +1,8 @@
 class TokenVerifier:
-    def __init__(self, read_token: str, admin_token: str):
+    def __init__(self, read_token: str, admin_token: str, webhook_secret: str):
         self.read_token = read_token
         self.admin_token = admin_token
+        self.webhook_secret = webhook_secret
 
     def get_token_from_header(self, authorization_header: str) -> str:
         if not authorization_header:
@@ -25,6 +26,13 @@ class TokenVerifier:
         try:
             token = self.get_token_from_header(authorization_header)
             if token == self.admin_token:
+                return True
+        except ValueError:
+            return False
+
+    def verify_webhook_secret(self, secret: str) -> bool:
+        try:
+            if secret == self.webhook_secret:
                 return True
         except ValueError:
             return False

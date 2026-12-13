@@ -1,13 +1,14 @@
 from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
 from typing import Literal
-from app.models import ConteneurACreer
+from app.models import ConteneurACreer, Alerte
 from app import utils
 import requests
 import dotenv
 import os
 from app.securite import TokenVerifier
-from app.netbox_client import NetBoxClient, NetBoxNotFoundError, NetBoxConnectionError
+from app.netbox_client import NetBoxClient, NetBoxNotFoundError, NetBoxConnectionError, NetBoxNoChangeError
+from app.utils import DockerConnectionError, DockerRequestError, DockerAlreadyExistsError, DockerNotFoundError, DockerNoChangeError
 
 
 dotenv.load_dotenv()
@@ -28,7 +29,11 @@ read_token = os.environ.get("API_TOKEN_READER")
 if read_token is None:
     raise ValueError("Le token de lecture n'est pas défini dans les variables d'environnement.")
 
-token_verifier = TokenVerifier(read_token=read_token, admin_token=admin_token)
+webhook_secret = os.environ.get("WEBHOOK_SECRET")
+if webhook_secret is None:
+    raise ValueError("Le secret du webhook n'est pas défini dans les variables d'environnement.")
+
+token_verifier = TokenVerifier(read_token=read_token, admin_token=admin_token, webhook_secret=webhook_secret)
 
 @app.get("/health")
 def get_health():
@@ -42,9 +47,9 @@ def get_containers(authorization: str | None = Header(default=None, alias="Autho
     try:
         response = utils.get_containers(url, session)
         return utils.format_containers(response)
-    except utils.DockerConnectionError as e:
+    except DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
-    except utils.DockerRequestError as e:
+    except DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les conteneurs. {str(e)}")
     
 @app.get("/containers/{identifiant}")
@@ -54,11 +59,13 @@ def get_container(identifiant: str, authorization: str | None = Header(default=N
     try:
         response = utils.get_container_by_id(url, session, identifiant)
         return utils.format_container_details(response)
-    except utils.DockerNotFoundError:
+    except DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError as e:
+    except DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
-    except utils.DockerRequestError as e:
+    except DockerNoChangeError as e:
+        raise HTTPException(status_code=304, detail=f"Le conteneur {identifiant} est déjà dans l'état souhaité. {str(e)}")
+    except DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les informations du conteneur. {str(e)}")
 
 
@@ -73,14 +80,16 @@ def create_container(container: ConteneurACreer, authorization: str | None = Hea
         netbox_client.create_vm(container.name)
         return response
         
-    except utils.DockerAlreadyExistsError:
+    except DockerAlreadyExistsError:
         raise HTTPException(status_code=409, detail="Conteneur déjà existant")
-    except utils.DockerConnectionError as e:
+    except DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
-    except utils.DockerRequestError as e:
+    except DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de la création du conteneur. {str(e)}")
     except NetBoxConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
+    except NetBoxNoChangeError as e:
+        raise HTTPException(status_code=304, detail=f"La VM associée au conteneur {container.name} est déjà active. {str(e)}")
 
 @app.post("/containers/{identifiant}/stop")
 def stop_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
@@ -92,13 +101,13 @@ def stop_container(identifiant: str, authorization: str | None = Header(default=
         response = utils.stop_container(url, session, identifiant)
         netbox_client.stop_vm(response['name'])
         return response
-    except utils.DockerNoChangeError:
+    except DockerNoChangeError:
         raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà arrêté.")
-    except utils.DockerNotFoundError:
+    except DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError as e:
+    except DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
-    except utils.DockerRequestError as e:
+    except DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de l'arrêt du conteneur. {str(e)}")
     except NetBoxConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
@@ -115,13 +124,13 @@ def start_container(identifiant: str, authorization: str | None = Header(default
         response = utils.start_container(url, session, identifiant)
         netbox_client.start_vm(response['name'])
         return response
-    except utils.DockerNoChangeError:
+    except DockerNoChangeError:
         raise HTTPException(status_code=409, detail=f"Le conteneur {identifiant} est déjà démarré.")
-    except utils.DockerNotFoundError:
+    except DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError as e:
+    except DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
-    except utils.DockerRequestError as e:
+    except DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors du démarrage du conteneur. {str(e)}")
     except NetBoxConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
@@ -139,13 +148,37 @@ def remove_container(identifiant: str, authorization: str | None = Header(defaul
         response = utils.remove_container(url, session, identifiant)
         netbox_client.delete_vm(name)
         return response
-    except utils.DockerNotFoundError:
+    except DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
-    except utils.DockerConnectionError as e:
+    except DockerConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
-    except utils.DockerRequestError as e:
+    except DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de la suppression du conteneur. {str(e)}")
     except NetBoxConnectionError as e:
         raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
     except NetBoxNotFoundError as e:
         raise HTTPException(status_code=404, detail=f"VM associée au conteneur {identifiant} non trouvée dans NetBox. {str(e)}")
+
+@app.post("/webhooks/alerts", status_code=202)
+def receive_alert(alert: Alerte, secret: str | None = Header(default=None, alias="X-Webhook-Secret"), ):
+    if not token_verifier.verify_webhook_secret(secret):
+        raise HTTPException(status_code=401, detail="Secret invalide")
+    try:
+        container_id = utils.get_container_by_id(url, session, alert.container)['Id']
+        response = utils.start_container(url, session, container_id)
+        netbox_client.start_vm(response['name'])
+        return response
+    except DockerNotFoundError:
+        raise HTTPException(status_code=404, detail="Conteneur non trouvé")
+    except DockerConnectionError as e:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
+    except DockerRequestError as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération des informations du conteneur. {str(e)}")
+    except DockerNoChangeError:
+        return {"detail": f"Le conteneur {alert.container} est déjà démarré."}
+    except NetBoxConnectionError as e:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à NetBox. {str(e)}")
+    except NetBoxNotFoundError as e:
+        raise HTTPException(status_code=404, detail=f"VM associée au conteneur {alert.container} non trouvée dans NetBox. {str(e)}")
+    except NetBoxNoChangeError as e:
+        return {"detail": f"La VM associée au conteneur {alert.container} est déjà active."}

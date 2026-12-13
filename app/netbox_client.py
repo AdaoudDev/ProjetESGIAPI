@@ -6,6 +6,8 @@ class NetBoxNotFoundError(Exception):
     pass
 class NetBoxConnectionError(Exception):
     pass
+class NetBoxNoChangeError(Exception):
+    pass
 
 class NetBoxClient:
     def __init__(self):
@@ -78,6 +80,8 @@ class NetBoxClient:
         }
         response = self.session.patch(f"{self.netbox_url}/api/virtualization/virtual-machines/{vm_id}/", json=payload, timeout=10)
         response.raise_for_status()
+        if response.status_code == 304:
+            raise NetBoxNoChangeError(f"La VM '{vm_name}' est déjà arrêtée.")
         return response.json()
     def start_vm(self, vm_name):
         vm_id = self.get_vm_id_by_name(vm_name)
