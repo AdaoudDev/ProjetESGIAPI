@@ -187,3 +187,26 @@ def remove_container(url, session, container_id):
             raise DockerNotFoundError(f"Conteneur {container_id} non trouvé.")
         else:
             raise DockerRequestError(f"Erreur lors de la suppression du conteneur {container_id} : {e}")
+
+def get_metrics(url, session, remediations):
+    try:
+        response = session.get(f"{url}/containers/json?all=true", timeout=10)
+        response.raise_for_status()
+        containers = response.json()
+        metrics = [
+            "# HELP adminapi_containers Nombre de conteneurs gérés, par état.",
+            "# TYPE adminapi_containers gauge",
+            "adminapi_containers{state=running} " + str(sum(1 for c in containers if c.get("State") == "running" and c.get("Labels", {}).get(label) == "true")),
+            "adminapi_containers{state=exited} " + str(sum(1 for c in containers if c.get("State") == "exited" and c.get("Labels", {}).get(label) == "true")),
+            "# HELP adminapi_remediations_total Redémarrages déclenchés par une alerte.",
+            "# TYPE adminapi_remediations_total counter",
+            "adminapi_remediations_total " + str(remediations),
+        ]
+        
+        return metrics
+    
+    except requests.ConnectionError:
+        raise DockerConnectionError(f"Impossible de se connecter à l'API Docker à l'URL : {url}")
+    
+    except requests.exceptions.RequestException as e:
+        raise DockerRequestError(f"Erreur lors de la récupération des métriques : {e}")

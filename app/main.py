@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
 from typing import Literal
+
+from starlette.responses import PlainTextResponse
 from app.models import ConteneurACreer, Alerte
 from app import utils
 import requests
@@ -16,6 +18,9 @@ dotenv.load_dotenv()
 app = FastAPI()
 session = requests.Session()
 netbox_client = NetBoxClient()
+
+
+remediations = 0
 
 url = os.environ.get("DOCKER_API_URL")
 if url is None:
@@ -161,12 +166,14 @@ def remove_container(identifiant: str, authorization: str | None = Header(defaul
 
 @app.post("/webhooks/alerts", status_code=202)
 def receive_alert(alert: Alerte, secret: str | None = Header(default=None, alias="X-Webhook-Secret"), ):
+    global remediations
     if not token_verifier.verify_webhook_secret(secret):
         raise HTTPException(status_code=401, detail="Secret invalide")
     try:
         container_id = utils.get_container_by_id(url, session, alert.container)['Id']
         response = utils.start_container(url, session, container_id)
         netbox_client.start_vm(response['name'])
+        remediations += 1
         return response
     except DockerNotFoundError:
         raise HTTPException(status_code=404, detail="Conteneur non trouvé")
@@ -182,3 +189,14 @@ def receive_alert(alert: Alerte, secret: str | None = Header(default=None, alias
         raise HTTPException(status_code=404, detail=f"VM associée au conteneur {alert.container} non trouvée dans NetBox. {str(e)}")
     except NetBoxNoChangeError as e:
         return {"detail": f"La VM associée au conteneur {alert.container} est déjà active."}
+
+@app.get("/metrics", status_code=200, response_class=PlainTextResponse)
+def get_metrics():
+    try:
+        response = utils.get_metrics(url, session, remediations)
+        response = "\n".join(response)
+        return response
+    except DockerConnectionError as e:
+        raise HTTPException(status_code=503, detail=f"Impossible de se connecter à l'API Docker. Est ce que le service est démarré ? {str(e)}")
+    except DockerRequestError as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération des métriques. {str(e)}")
