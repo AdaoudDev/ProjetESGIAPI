@@ -44,7 +44,8 @@ token_verifier = TokenVerifier(read_token=read_token, admin_token=admin_token, w
 def get_health():
     return {"status": "ok"}
 
-@app.get("/containers")
+@app.get("/containers",
+         responses={200: {"description": "Liste des conteneurs"}, 503: {"description": "Service indisponible"}, 401: {"description": "Token invalide"}, 500: {"description": "Erreur interne du serveur"}})
 def get_containers(authorization: str | None = Header(default=None, alias="Authorization")):
     if not token_verifier.verify_token_valid(authorization):
         raise HTTPException(status_code=401, detail="Token invalide")
@@ -57,7 +58,8 @@ def get_containers(authorization: str | None = Header(default=None, alias="Autho
     except DockerRequestError as e:
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les conteneurs. {str(e)}")
     
-@app.get("/containers/{identifiant}")
+@app.get("/containers/{identifiant}",
+         responses={200: {"description": "Détails du conteneur"}, 404: {"description": "Conteneur non trouvé"}, 503: {"description": "Service indisponible"}, 401: {"description": "Token invalide"}, 500: {"description": "Erreur interne du serveur"}})
 def get_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization")):
     if not token_verifier.verify_token_valid(authorization):
         raise HTTPException(status_code=401, detail="Token invalide")
@@ -74,7 +76,8 @@ def get_container(identifiant: str, authorization: str | None = Header(default=N
         raise HTTPException(status_code=500, detail=f"Impossible de récupérer les informations du conteneur. {str(e)}")
 
 
-@app.post("/containers", status_code=201)
+@app.post("/containers", status_code=201,
+          responses={201: {"description": "Conteneur créé"}, 409: {"description": "Conteneur déjà existant"}, 503: {"description": "Service indisponible"}, 401: {"description": "Token invalide"}, 403: {"description": "Accès refusé"}, 500: {"description": "Erreur interne du serveur"}})
 def create_container(container: ConteneurACreer, authorization: str | None = Header(default=None, alias="Authorization")):
     if not token_verifier.verify_token_valid(authorization):
         raise HTTPException(status_code=401, detail="Token invalide")
@@ -96,7 +99,8 @@ def create_container(container: ConteneurACreer, authorization: str | None = Hea
     except NetBoxNoChangeError as e:
         raise HTTPException(status_code=304, detail=f"La VM associée au conteneur {container.name} est déjà active. {str(e)}")
 
-@app.post("/containers/{identifiant}/stop")
+@app.post("/containers/{identifiant}/stop",
+          responses={200: {"description": "Conteneur arrêté"}, 404: {"description": "Conteneur non trouvé"}, 503: {"description": "Service indisponible"}, 401: {"description": "Token invalide"}, 403: {"description": "Accès refusé"}, 500: {"description": "Erreur interne du serveur"}, 409: {"description": "Le conteneur est déjà arrêté"}})
 def stop_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
     if not token_verifier.verify_token_valid(authorization):
         raise HTTPException(status_code=401, detail="Token invalide")
@@ -119,7 +123,8 @@ def stop_container(identifiant: str, authorization: str | None = Header(default=
     except NetBoxNotFoundError as e:
         raise HTTPException(status_code=404, detail=f"VM associée au conteneur {identifiant} non trouvée dans NetBox. {str(e)}")
 
-@app.post("/containers/{identifiant}/start")
+@app.post("/containers/{identifiant}/start",
+          responses={200: {"description": "Conteneur démarré"}, 404: {"description": "Conteneur non trouvé"}, 503: {"description": "Service indisponible"}, 401: {"description": "Token invalide"}, 403: {"description": "Accès refusé"}, 500: {"description": "Erreur interne du serveur"}, 409: {"description": "Le conteneur est déjà démarré"}})
 def start_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
     if not token_verifier.verify_token_valid(authorization):
         raise HTTPException(status_code=401, detail="Token invalide")
@@ -142,7 +147,8 @@ def start_container(identifiant: str, authorization: str | None = Header(default
     except NetBoxNotFoundError as e:
         raise HTTPException(status_code=404, detail=f"VM associée au conteneur {identifiant} non trouvée dans NetBox. {str(e)}")
 
-@app.delete("/containers/{identifiant}", status_code=204)
+@app.delete("/containers/{identifiant}", status_code=204,
+            responses={204: {"description": "Conteneur supprimé"}, 404: {"description": "Conteneur non trouvé"}, 503: {"description": "Service indisponible"}, 401: {"description": "Token invalide"}, 403: {"description": "Accès refusé"}, 500: {"description": "Erreur interne du serveur"}})
 def remove_container(identifiant: str, authorization: str | None = Header(default=None, alias="Authorization") ):
     if not token_verifier.verify_token_valid(authorization):
         raise HTTPException(status_code=401, detail="Token invalide")
@@ -164,7 +170,8 @@ def remove_container(identifiant: str, authorization: str | None = Header(defaul
     except NetBoxNotFoundError as e:
         raise HTTPException(status_code=404, detail=f"VM associée au conteneur {identifiant} non trouvée dans NetBox. {str(e)}")
 
-@app.post("/webhooks/alerts", status_code=202)
+@app.post("/webhooks/alerts", status_code=202,
+          responses={202: {"description": "Alerte reçue et traitement en cours"}, 401: {"description": "Secret invalide"}, 404: {"description": "Conteneur non trouvé"}, 503: {"description": "Service indisponible"}, 500: {"description": "Erreur interne du serveur"}, 401: {"description": "Secret invalide"}, 404: {"description": "Conteneur non trouvé"}, 503: {"description": "Service indisponible"}, 500: {"description": "Erreur interne du serveur"}})
 def receive_alert(alert: Alerte, secret: str | None = Header(default=None, alias="X-Webhook-Secret"), ):
     global remediations
     if not token_verifier.verify_webhook_secret(secret):
